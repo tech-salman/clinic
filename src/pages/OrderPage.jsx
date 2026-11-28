@@ -1,0 +1,12 @@
+import { useParams, Link } from 'react-router-dom'
+import { currency } from '../data/clinicData'
+import { Header, Footer, Badge, EmptyState } from '../components/shared'
+
+export function OrderPage({ orders }) {
+  const { id } = useParams()
+  const order = orders.find(item => item.id === id)
+  if (!order) return <><Header /><main className="standard-page order-page"><EmptyState title="Order not found" text="This order is not available in the current browser account." action={<Link className="button button-primary" to="/shop">Visit the shop</Link>} /></main><Footer /></>
+  const stages = ['Placed', 'Paid', 'Packed', 'Shipped', 'Delivered']
+  const active = Math.max(0, stages.indexOf(order.status), order.paymentStatus === 'Paid' ? 1 : 0)
+  return <><Header /><main className="standard-page order-page"><div className="order-success"><span className="success-check">✓</span><span className="eyebrow">{order.customer ? `THANK YOU, ${order.customer.split(' ')[0]}` : 'ORDER CONFIRMED'}</span><h1>Your order is in good hands.</h1><p>Order <strong>#{order.id}</strong> · {order.date}</p><p className="muted">Order details are saved in this browser.</p></div><div className="tracking-card"><div className="tracking-heading"><div><span className="eyebrow">ORDER TRACKING</span><h2>Order status</h2></div><Badge>{order.status}</Badge></div><div className="timeline">{stages.map((stage, index) => <div className={index <= active ? 'timeline-step done' : 'timeline-step'} key={stage}><span>{index < active ? '✓' : index + 1}</span><strong>{stage}</strong>{index === active && <small>{index < 2 ? 'Current status' : 'Coming up'}</small>}</div>)}</div><div className="tracking-bottom"><div><strong>Delivering to</strong><span>{order.address || 'No delivery address provided'}</span></div><div><strong>Payment</strong><span>{order.payment || 'Not specified'} · {order.paymentStatus || 'Unknown'}</span></div><div><strong>Order total</strong><span>{currency(order.total)}</span></div><button className="button button-outline" onClick={() => window.print()}>Print order <span>↓</span></button></div><div className="order-products">{order.items?.map(item => <div key={item.id || item.name}><span>{item.quantity} × {item.name}</span><strong>{currency(item.price * item.quantity)}</strong></div>)}</div></div><div className="order-actions"><Link className="text-link" to="/shop">Continue shopping <span>→</span></Link><Link className="text-link" to="/account/orders">View my orders <span>→</span></Link></div></main><Footer /></>
+}

@@ -1,0 +1,5 @@
+html{min-width:320px;scroll-behavior:smooth}
+body{min-width:320px}
+#root{min-height:100vh}
+::selection{background:#dcebe0;color:#203a35}
+:focus-visible{outline:2px solid #538873;outline-offset:3px}

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 620" fill="none">
+  <defs>
+    <linearGradient id="box" x1="250" y1="100" x2="510" y2="500" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#f8e9e3"/>
+    </linearGradient>
+    <filter id="shadow" x="150" y="62" width="460" height="505" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+  <path fill="#f7f3f0" d="M0 0h760v620H0z"/>
+  <circle cx="602" cy="112" r="118" fill="#f4e3dc"/>
+  <circle cx="128" cy="515" r="128" fill="#f2ebe6"/>
+  <ellipse cx="380" cy="518" fill="#573e35" fill-opacity=".12" rx="184" ry="23" filter="url(#shadow)"/>
+  <rect x="224" y="102" width="312" height="410" rx="22" fill="url(#box)" stroke="#e5cfc4" stroke-width="2"/>
+  <path fill="#b4513e" d="M224 124a22 22 0 0 1 22-22h268a22 22 0 0 1 22 22v70H224z"/>
+  <path d="M256 143h22m-11-11v22" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+  <text x="293" y="160" fill="#fff" font-family="Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="1.5">SAMPLE PACK</text>
+  <text x="260" y="253" fill="#4a332d" font-family="Arial,sans-serif" font-size="25" font-weight="700">IBUPROFEN</text>
+  <text x="260" y="286" fill="#82675e" font-family="Arial,sans-serif" font-size="17" letter-spacing="2">TABLETS</text>
+  <path d="M260 310h240" stroke="#e5cfc4" stroke-width="2"/>
+  <g transform="rotate(8 380 405)">
+    <rect x="275" y="342" width="210" height="126" rx="12" fill="#b9c1c7" stroke="#89939b" stroke-width="2"/>
+    <path d="M275 384h210M275 426h210M327 342v126m53-126v126m53-126v126" stroke="#929da5" stroke-width="2"/>
+    <g fill="#fff" stroke="#eef1f3" stroke-width="2">
+      <rect x="290" y="353" width="22" height="20" rx="10"/><rect x="343" y="353" width="22" height="20" rx="10"/><rect x="396" y="353" width="22" height="20" rx="10"/><rect x="449" y="353" width="22" height="20" rx="10"/>
+      <rect x="290" y="395" width="22" height="20" rx="10"/><rect x="343" y="395" width="22" height="20" rx="10"/><rect x="396" y="395" width="22" height="20" rx="10"/><rect x="449" y="395" width="22" height="20" rx="10"/>
+      <rect x="290" y="437" width="22" height="20" rx="10"/><rect x="343" y="437" width="22" height="20" rx="10"/><rect x="396" y="437" width="22" height="20" rx="10"/><rect x="449" y="437" width="22" height="20" rx="10"/>
+    </g>
+  </g>
+  <text x="260" y="493" fill="#82675e" font-family="Arial,sans-serif" font-size="12" letter-spacing="1.2">ILLUSTRATIVE PACKAGING</text>
+</svg>
