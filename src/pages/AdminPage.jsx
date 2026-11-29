@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import { adminSections, adminPageData, pageDescriptions, currency } from '../data/clinicData'
-import { Icon, Badge, AdminTable } from '../components/shared'
+import { Icon, Badge, AdminTable, EmptyState } from '../components/shared'
 import { ContentManagerPage } from './ContentManagerPage'
 import { AdminRecordForm } from './AdminRecordForm'
+import { patientIdentifier } from '../data/patientIdentifier'
+import { PrescriptionCenter } from './PrescriptionCenter'
 
 const appointmentStatuses = ['Pending', 'Confirmed', 'Completed', 'Cancelled']
 const orderStatuses = ['Placed', 'Packed', 'Shipped', 'Delivered', 'Cancelled']
@@ -23,6 +25,14 @@ const collectPatients = (users, appointments, orders) => {
   })
   return [...records.values()].filter(account => account.email)
 }
+const doctorHasPatient = (patientEmail, doctor, appointments, doctors) => {
+  const accountDoctor = doctors.find(item => item.name?.toLowerCase() === doctor.name?.toLowerCase() || item.id === doctor.doctorId)
+  return appointments.some(item => item.email?.toLowerCase() === patientEmail?.toLowerCase()
+    && (item.doctorEmail?.toLowerCase() === doctor.email?.toLowerCase()
+      || item.doctorId && item.doctorId === accountDoctor?.id
+      || item.doctor?.toLowerCase() === doctor.name?.toLowerCase()
+      || item.doctorName?.toLowerCase() === doctor.name?.toLowerCase()))
+}
 const localDateKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 const dateKeyFromValue = value => {
   if (typeof value !== 'string' || !value) return ''
@@ -39,7 +49,7 @@ const orderDateKey = order => {
   return match ? localDateKey(new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1]))) : dateKeyFromValue(order.date)
 }
 
-export function AdminPage({ user, onSignOut, inventory, appointments, orders, users, auditLogs, content, onContentChange, onAppointmentStatusChange, onOrderStatusChange, onPaymentStatusChange, onInventoryChange, onCreatePatient, onUpdatePatient, onRemovePatient, onCreateStaff, onUpdateStaff, onRemoveStaff, onCreateAppointment, onUpdateAppointment, onRemoveAppointment, onCreateOrder, onUpdateOrder, onRemoveOrder, onUpdatePayment, onRemovePayment }) {
+export function AdminPage({ user, onSignOut, inventory, appointments, orders, users, auditLogs, prescriptions, content, onContentChange, onAppointmentStatusChange, onOrderStatusChange, onPaymentStatusChange, onInventoryChange, onCreatePatient, onUpdatePatient, onRemovePatient, onCreateStaff, onUpdateStaff, onRemoveStaff, onCreateAppointment, onUpdateAppointment, onRemoveAppointment, onCreateOrder, onUpdateOrder, onRemoveOrder, onUpdatePayment, onRemovePayment, onCreatePrescription, onUpdatePrescription }) {
   const location = useLocation()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileMenu, setMobileMenu] = useState(false)
@@ -57,9 +67,18 @@ export function AdminPage({ user, onSignOut, inventory, appointments, orders, us
   const sidebarLinks = links.filter(([label]) => label !== 'Settings')
   const current = links.find(([, path]) => path === '/admin' ? location.pathname === path : location.pathname.startsWith(path)) || links[0]
   const path = location.pathname.replace('/admin', '').split('/')[1] || 'dashboard'
+  const patientDetailRoute = location.pathname.startsWith('/admin/patients/')
+  let patientDetailEmail = ''
+  if (patientDetailRoute) {
+    try { patientDetailEmail = decodeURIComponent(location.pathname.slice('/admin/patients/'.length)).toLowerCase() } catch { patientDetailEmail = '' }
+  }
+  const patientRecords = collectPatients(users, appointments, orders)
+  const selectedPatient = patientRecords.find(item => item.email?.toLowerCase() === patientDetailEmail)
+  const selectedPatientAppointments = appointments.filter(item => item.email?.toLowerCase() === patientDetailEmail)
+  const selectedPatientAllowed = role === 'Admin' || (role === 'Doctor' && doctorHasPatient(patientDetailEmail, user, selectedPatientAppointments, content.doctors))
   const contentQuery = new URLSearchParams(location.search)
   const collectionShortcut = role === 'Admin' ? collectionAddShortcuts[path] : null
-  const canAccess = location.pathname === '/admin' || location.pathname === '/admin/dashboard' || links.some(([, href]) => href === location.pathname)
+  const canAccess = location.pathname === '/admin' || location.pathname === '/admin/dashboard' || links.some(([, href]) => href === location.pathname) || (patientDetailRoute && selectedPatientAllowed && Boolean(selectedPatient))
   if (!canAccess) return <Navigate to={links[0]?.[1] || '/login'} replace />
   return <div className={`admin-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
     <aside className={`admin-sidebar ${mobileMenu ? 'mobile-open' : ''}`}>
@@ -77,10 +96,35 @@ export function AdminPage({ user, onSignOut, inventory, appointments, orders, us
           ? <AdminDashboard role={role} appointments={appointments} orders={orders} inventory={inventory} users={users} auditLogs={auditLogs} content={content} />
           : path === 'content'
             ? <ContentManagerPage key={location.search} initialSection={contentQuery.get('section')} initialAction={contentQuery.get('action')} content={content} onContentChange={onContentChange} />
-            : <AdminSection key={path} path={path} role={role} activeEmail={user.email} search={search} inventory={inventory} appointments={appointments} orders={orders} users={users} auditLogs={auditLogs} content={content} onAppointmentStatusChange={onAppointmentStatusChange} onOrderStatusChange={onOrderStatusChange} onPaymentStatusChange={onPaymentStatusChange} onInventoryChange={onInventoryChange} onCreatePatient={onCreatePatient} onRemovePatient={onRemovePatient} onCreateStaff={onCreateStaff} onRemoveStaff={onRemoveStaff} onCreateAppointment={onCreateAppointment} onRemoveAppointment={onRemoveAppointment} onCreateOrder={onCreateOrder} onRemoveOrder={onRemoveOrder} onRemovePayment={onRemovePayment} onUpdatePatient={onUpdatePatient} onUpdateStaff={onUpdateStaff} onUpdateAppointment={onUpdateAppointment} onUpdateOrder={onUpdateOrder} onUpdatePayment={onUpdatePayment} />}
+            : patientDetailRoute && selectedPatient
+              ? <AdminPatientRecord key={selectedPatient.email} patient={{ ...selectedPatient, patientId: selectedPatient.patientId || patientIdentifier(selectedPatient.email) }} appointments={selectedPatientAppointments} orders={orders.filter(item => item.email?.toLowerCase() === patientDetailEmail)} prescriptions={prescriptions.filter(item => item.patientEmail?.toLowerCase() === patientDetailEmail)} doctors={content.doctors} user={user} clinicSettings={content.settings} onSavePrescription={onCreatePrescription} onUpdatePrescription={onUpdatePrescription} />
+              : <AdminSection key={path} path={path} role={role} user={user} activeEmail={user.email} search={search} inventory={inventory} appointments={appointments} orders={orders} users={users} auditLogs={auditLogs} content={content} onAppointmentStatusChange={onAppointmentStatusChange} onOrderStatusChange={onOrderStatusChange} onPaymentStatusChange={onPaymentStatusChange} onInventoryChange={onInventoryChange} onCreatePatient={onCreatePatient} onRemovePatient={onRemovePatient} onCreateStaff={onCreateStaff} onRemoveStaff={onRemoveStaff} onCreateAppointment={onCreateAppointment} onRemoveAppointment={onRemoveAppointment} onCreateOrder={onCreateOrder} onRemoveOrder={onRemoveOrder} onRemovePayment={onRemovePayment} onUpdatePatient={onUpdatePatient} onUpdateStaff={onUpdateStaff} onUpdateAppointment={onUpdateAppointment} onUpdateOrder={onUpdateOrder} onUpdatePayment={onUpdatePayment} />}
       </div>
     </main>
   </div>
+}
+
+function AdminPatientRecord({ patient, appointments, orders, prescriptions, doctors, user, clinicSettings, onSavePrescription, onUpdatePrescription }) {
+  const [tab, setTab] = useState('prescriptions')
+  const linkedDoctors = user.role === 'Doctor' && !doctors.some(item => item.name?.toLowerCase() === user.name?.toLowerCase())
+    ? [...doctors, { id: user.doctorId || `staff-${user.email}`, name: user.name || user.email, title: user.title || 'Doctor', qualifications: user.qualifications || 'Clinician', field: user.specialty || 'General consultation' }]
+    : doctors
+  const tabs = ['Profile', 'Appointment History', 'Notes', 'Reports', 'Prescriptions', 'Orders']
+  const appointmentRows = appointments.map(item => [item.id, item.service, item.doctor, `${item.date} · ${item.time}`, <Badge key={item.id} tone={item.status === 'Completed' ? 'grey' : 'green'}>{item.status}</Badge>])
+  const orderRows = orders.map(item => [item.id, item.date, (item.items || []).map(product => `${product.quantity} × ${product.name}`).join(', '), currency(item.total), <Badge key={item.id}>{item.status}</Badge>])
+  return <section className="patient-record-page">
+    <div className="patient-record-summary admin-panel">
+      <div><span className="eyebrow">PATIENT RECORD · {patient.patientId}</span><h2>{customerLabel(patient)}</h2><p>{patient.email}{patient.phone ? ` · ${patient.phone}` : ''}</p></div>
+      <Link to="/admin/patients" className="button button-outline">← Patients</Link>
+    </div>
+    <nav className="patient-record-tabs" aria-label="Patient record sections">{tabs.map(item => <button key={item} type="button" className={tab === item.toLowerCase() ? 'selected' : ''} onClick={() => setTab(item.toLowerCase())}>{item}{item === 'Prescriptions' && prescriptions.length > 0 && <span>{prescriptions.length}</span>}</button>)}</nav>
+    {tab === 'profile' && <section className="admin-panel patient-record-panel"><h2>Profile</h2><dl className="patient-record-details"><div><dt>Patient</dt><dd>{customerLabel(patient)}</dd></div><div><dt>Patient ID</dt><dd>{patient.patientId}</dd></div><div><dt>Email</dt><dd>{patient.email}</dd></div><div><dt>Phone</dt><dd>{patient.phone || 'Not provided'}</dd></div><div><dt>Account status</dt><dd>{patient.status || 'Registered'}</dd></div></dl></section>}
+    {tab === 'appointment history' && <section className="admin-panel patient-record-panel"><div className="panel-heading"><div><h2>Appointment history</h2><p>Appointments linked to this patient.</p></div></div><AdminTable headers={['REFERENCE', 'SERVICE', 'DOCTOR', 'DATE & TIME', 'STATUS']} rows={appointmentRows} /></section>}
+    {tab === 'notes' && <section className="admin-panel patient-record-panel"><h2>Notes</h2><EmptyState title="No notes yet" text="Patient notes are not configured in this demo." /></section>}
+    {tab === 'reports' && <section className="admin-panel patient-record-panel"><h2>Reports</h2><EmptyState title="No reports available" text="Reports shared with this patient will appear here." /></section>}
+    {tab === 'prescriptions' && <PrescriptionCenter patient={patient} appointments={appointments} doctors={linkedDoctors} prescriptions={prescriptions} clinicSettings={clinicSettings} canManage={user.role === 'Admin' || user.role === 'Doctor'} onSave={onSavePrescription} onUpdate={onUpdatePrescription} />}
+    {tab === 'orders' && <section className="admin-panel patient-record-panel"><div className="panel-heading"><div><h2>Orders</h2><p>Orders linked to this patient.</p></div></div><AdminTable headers={['ORDER', 'DATE', 'ITEMS', 'TOTAL', 'STATUS']} rows={orderRows} /></section>}
+  </section>
 }
 
 function AdminDashboard({ role, appointments, orders, inventory, users, auditLogs = [], content }) {
@@ -244,7 +288,7 @@ function AdminDashboard({ role, appointments, orders, inventory, users, auditLog
   </>
 }
 
-function AdminSection({ path, role, activeEmail, search, inventory, appointments, orders, users, auditLogs, content, onAppointmentStatusChange, onOrderStatusChange, onPaymentStatusChange, onInventoryChange, onCreatePatient, onRemovePatient, onCreateStaff, onRemoveStaff, onCreateAppointment, onRemoveAppointment, onCreateOrder, onRemoveOrder, onRemovePayment, onUpdatePatient, onUpdateStaff, onUpdateAppointment, onUpdateOrder, onUpdatePayment }) {
+function AdminSection({ path, role, user, activeEmail, search, inventory, appointments, orders, users, auditLogs, content, onAppointmentStatusChange, onOrderStatusChange, onPaymentStatusChange, onInventoryChange, onCreatePatient, onRemovePatient, onCreateStaff, onRemoveStaff, onCreateAppointment, onRemoveAppointment, onCreateOrder, onRemoveOrder, onRemovePayment, onUpdatePatient, onUpdateStaff, onUpdateAppointment, onUpdateOrder, onUpdatePayment }) {
   const [filter, setFilter] = useState('All')
   const [confirmId, setConfirmId] = useState(null)
   const [actionFeedback, setActionFeedback] = useState(null)
@@ -261,7 +305,8 @@ function AdminSection({ path, role, activeEmail, search, inventory, appointments
     patients: patientUsers.map(account => {
       const lastVisit = latestAppointment(account.email)
       const accountAppointments = appointments.filter(item => item.email?.toLowerCase() === account.email?.toLowerCase())
-      return { id: account.email, record: account, values: [customerLabel(account), account.email, account.phone || '', lastVisit?.date || 'No visits', String(accountAppointments.length), account.status || 'Registered'], onEdit: () => setEditingRecord(account), removePrompt: 'Also removes linked appointments and orders.', onRemove: () => onRemovePatient(account.email) }
+      const canViewRecord = role === 'Admin' || (role === 'Doctor' && doctorHasPatient(account.email, user, appointments, content.doctors))
+      return { id: account.email, record: account, detailTo: canViewRecord ? `/admin/patients/${encodeURIComponent(account.email)}` : '', values: [customerLabel(account), account.email, account.phone || '', lastVisit?.date || 'No visits', String(accountAppointments.length), account.status || 'Registered'], onEdit: () => setEditingRecord(account), removePrompt: 'Also removes linked appointments, orders and prescriptions.', onRemove: () => onRemovePatient(account.email) }
     }),
     orders: orders.map(item => ({ id: item.id, record: item, values: [item.id, customerLabel(item), item.date, currency(item.total), `${item.payment || ''} · ${item.paymentStatus || 'Unknown'}`, item.status], onStatusChange: status => onOrderStatusChange(item.id, status), onEdit: () => setEditingRecord(item), removePrompt: 'Linked payment data is removed; reserved stock is returned.', onRemove: () => onRemoveOrder(item.id) })),
     payments: orders.map(item => ({ id: item.id, record: item, values: [item.id, `Order · ${item.id}`, customerLabel(item), currency(item.total), item.payment || 'Not specified', item.date, item.paymentStatus || 'Unknown'], onPaymentStatusChange: status => onPaymentStatusChange(item.id, status), onEdit: () => setEditingRecord(item), removePrompt: 'Removes payment details, keeps the order, and returns reserved stock.', onRemove: item.paymentStatus !== 'Pending' || Boolean(item.payment) ? () => onRemovePayment(item.id) : undefined })),
@@ -299,6 +344,7 @@ function AdminSection({ path, role, activeEmail, search, inventory, appointments
   const statuses = path === 'appointments' ? appointmentStatuses : orderStatuses
   const rows = searchable.map(row => {
     const values = row.values.map((cell, index) => {
+    if (path === 'patients' && index === 0 && row.detailTo) return <Link className="patient-record-link" to={row.detailTo}>{cell}</Link>
     if (path === 'inventory' && index === 2) return <input aria-label={`Stock for ${row.values[0]}`} type="number" min="0" value={cell} onChange={event => row.onStockChange(Number(event.target.value))} />
     if (index === row.values.length - 1 && row.onStatusChange) return <select aria-label={`Status for ${row.values[0]}`} value={cell} onChange={event => row.onStatusChange(event.target.value)}>{statuses.map(status => <option key={status}>{status}</option>)}</select>
     if (index === row.values.length - 1 && row.onPaymentStatusChange) return <select aria-label={`Payment status for ${row.values[0]}`} value={cell} onChange={event => row.onPaymentStatusChange(event.target.value)}>{paymentStatuses.map(status => <option key={status}>{status}</option>)}</select>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
 import './App.css'
+import { patientIdentifier } from './data/patientIdentifier'
 import { defaultSiteContent } from './data/siteContent'
 import { HomePage } from './pages/HomePage'
 import { AboutPage } from './pages/AboutPage'
@@ -211,6 +212,10 @@ function App() {
     const saved = readLocal('nourish-audit', [])
     return Array.isArray(saved) ? saved : []
   })
+  const [prescriptions, setPrescriptions] = useState(() => {
+    const saved = readLocal('nourish-prescriptions', [])
+    return Array.isArray(saved) ? saved : []
+  })
   const [inventory, setInventory] = useState(() => { try { return JSON.parse(localStorage.getItem('nourish-inventory') || '{}') } catch { return {} } })
   const [notice, setNotice] = useState('')
   const cartItems = useMemo(() => cart.flatMap(item => {
@@ -259,6 +264,55 @@ function App() {
   const addAuditEvent = (event) => {
     setAuditLogs(current => [{ id: `AU-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, date: new Date().toISOString(), actorEmail: user?.email || 'system', actorRole: user?.role || 'System', ...event }, ...current])
   }
+  const persistPrescriptions = next => {
+    try {
+      localStorage.setItem('nourish-prescriptions', JSON.stringify(next))
+    } catch (error) {
+      console.error('Could not save prescriptions to this browser.', error)
+      return false
+    }
+    setPrescriptions(next)
+    return true
+  }
+  const createPrescription = record => {
+    if (!['Admin', 'Doctor'].includes(user?.role)) return { ok: false, message: 'Only an Admin or Doctor can issue a prescription.' }
+    const patientEmail = record.patientEmail?.trim().toLowerCase()
+    const knownPatient = users.some(account => account.role === 'Patient' && account.email?.toLowerCase() === patientEmail)
+      || appointments.some(item => item.email?.toLowerCase() === patientEmail)
+      || orders.some(item => item.email?.toLowerCase() === patientEmail)
+    if (!knownPatient) return { ok: false, message: 'The selected patient record was not found.' }
+    if (!record.patientName?.trim() || !record.doctorName?.trim() || !record.consultationDate) return { ok: false, message: 'Complete the patient, prescriber and consultation details.' }
+    if (record.type === 'Uploaded Prescription' ? !record.uploadedFile?.dataUrl : !record.items?.length || record.items.some(item => !item.name?.trim() || !item.strength?.trim() || !item.dosage?.trim() || !item.frequency?.trim() || !item.duration?.trim())) {
+      return { ok: false, message: 'Complete the prescription details before saving.' }
+    }
+    let id = record.id || `RX-${Date.now().toString().slice(-6)}`
+    while (prescriptions.some(item => item.id === id)) id = `RX-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`
+    const prescription = {
+      ...record,
+      id,
+      patientEmail,
+      patientId: record.patientId || '',
+      status: record.type === 'Uploaded Prescription' ? 'Uploaded' : 'Issued',
+      createdAt: new Date().toISOString(),
+    }
+    if (!persistPrescriptions([prescription, ...prescriptions])) return { ok: false, message: 'Could not save this prescription in browser storage. Try a smaller uploaded file.' }
+    addAuditEvent({ action: 'Prescription created', resource: `Prescription ${id}`, customerEmail: patientEmail, details: prescription.type })
+    return { ok: true, message: 'Prescription created successfully.', prescription }
+  }
+  const updatePrescription = (id, changes) => {
+    if (!['Admin', 'Doctor'].includes(user?.role)) return { ok: false, message: 'Only an Admin or Doctor can update a prescription.' }
+    const existing = prescriptions.find(item => item.id === id)
+    if (!existing) return { ok: false, message: 'Prescription was not found.' }
+    if (existing.type === 'Uploaded Prescription') return { ok: false, message: 'Uploaded prescription documents cannot be edited.' }
+    if (!changes.doctorName?.trim() || !changes.consultationDate || !changes.items?.length || changes.items.some(item => !item.name?.trim() || !item.strength?.trim() || !item.dosage?.trim() || !item.frequency?.trim() || !item.duration?.trim())) {
+      return { ok: false, message: 'Complete the prescriber, consultation and item details.' }
+    }
+    const updated = { ...existing, ...changes, patientEmail: existing.patientEmail, patientId: existing.patientId, id, updatedAt: new Date().toISOString() }
+    const next = prescriptions.map(item => item.id === id ? updated : item)
+    if (!persistPrescriptions(next)) return { ok: false, message: 'Could not update this prescription in browser storage.' }
+    addAuditEvent({ action: 'Prescription updated', resource: `Prescription ${id}`, customerEmail: existing.patientEmail, details: 'Digital prescription details updated.' })
+    return { ok: true, message: 'Prescription updated successfully.' }
+  }
   const updateSiteContent = (updater, resource = 'Website content') => {
     setContent(current => normalizeContent(typeof updater === 'function' ? updater(current) : updater))
     addAuditEvent({ action: 'Website content updated', resource, details: resource })
@@ -274,7 +328,7 @@ function App() {
     setUsers(current => {
       const existing = current.find(account => account.email?.toLowerCase() === normalizedEmail)
       if (existing) return current.map(account => account.email?.toLowerCase() === normalizedEmail ? { ...account, name: account.name || name || '', role: account.role || 'Patient' } : account)
-      return [...current, { email: normalizedEmail, name: name?.trim() || '', role: 'Patient', createdAt: new Date().toISOString() }]
+      return [...current, { email: normalizedEmail, name: name?.trim() || '', role: 'Patient', patientId: patientIdentifier(normalizedEmail), createdAt: new Date().toISOString() }]
     })
   }
   const updateAppointmentStatus = (id, status) => {
@@ -319,7 +373,7 @@ function App() {
     const normalizedEmail = email.trim().toLowerCase()
     if (!name.trim() || !normalizedEmail) return { ok: false, message: 'Name and email are required.' }
     if (users.some(account => account.email?.toLowerCase() === normalizedEmail)) return { ok: false, message: 'An account already uses that email.' }
-    setUsers(current => [...current, { name: name.trim(), email: normalizedEmail, phone: phone.trim(), role: 'Patient', createdAt: new Date().toISOString() }])
+    setUsers(current => [...current, { name: name.trim(), email: normalizedEmail, phone: phone.trim(), role: 'Patient', patientId: patientIdentifier(normalizedEmail), createdAt: new Date().toISOString() }])
     addAuditEvent({ action: 'Patient created', resource: 'Patient account', details: 'Patient account added by Admin.' })
     return { ok: true, message: 'Patient account added.' }
   }
@@ -329,12 +383,17 @@ function App() {
     if (!changes.name.trim() || !normalizedEmail) return { ok: false, message: 'Name and email are required.' }
     if (users.some(account => account.email?.toLowerCase() === normalizedEmail && account.email?.toLowerCase() !== oldEmail)) return { ok: false, message: 'An account already uses that email.' }
     const currentAccount = users.find(account => account.email?.toLowerCase() === oldEmail && account.role === 'Patient')
+    const stablePatientId = currentAccount?.patientId || prescriptions.find(item => item.patientEmail?.toLowerCase() === oldEmail)?.patientId || patientIdentifier(oldEmail)
     const conflictingAccount = users.find(account => account.email?.toLowerCase() === normalizedEmail && account.role !== 'Patient')
     if (conflictingAccount && normalizedEmail !== oldEmail) return { ok: false, message: 'That email belongs to a staff account.' }
+    if (normalizedEmail !== oldEmail && prescriptions.some(item => item.patientEmail?.toLowerCase() === oldEmail)) {
+      const updatedPrescriptions = prescriptions.map(item => item.patientEmail?.toLowerCase() === oldEmail ? { ...item, patientEmail: normalizedEmail, patientId: item.patientId || stablePatientId } : item)
+      if (!persistPrescriptions(updatedPrescriptions)) return { ok: false, message: 'Could not update linked prescriptions in browser storage.' }
+    }
     setUsers(current => {
-      if (currentAccount) return current.map(account => account.email?.toLowerCase() === oldEmail && account.role === 'Patient' ? { ...account, name: changes.name.trim(), email: normalizedEmail, phone: changes.phone.trim() } : account)
+      if (currentAccount) return current.map(account => account.email?.toLowerCase() === oldEmail && account.role === 'Patient' ? { ...account, name: changes.name.trim(), email: normalizedEmail, phone: changes.phone.trim(), patientId: stablePatientId } : account)
       if (conflictingAccount) return current
-      return [...current, { name: changes.name.trim(), email: normalizedEmail, phone: changes.phone.trim(), role: 'Patient', createdAt: new Date().toISOString() }]
+      return [...current, { name: changes.name.trim(), email: normalizedEmail, phone: changes.phone.trim(), role: 'Patient', patientId: stablePatientId, createdAt: new Date().toISOString() }]
     })
     setAppointments(current => current.map(item => item.email?.toLowerCase() === oldEmail ? { ...item, email: normalizedEmail, name: changes.name.trim(), phone: changes.phone.trim() } : item))
     setOrders(current => current.map(item => item.email?.toLowerCase() === oldEmail ? { ...item, email: normalizedEmail, customer: changes.name.trim() } : item))
@@ -348,9 +407,14 @@ function App() {
     const hasPatientRecord = patientAccountExists
       || appointments.some(item => item.email?.toLowerCase() === normalizedEmail)
       || orders.some(item => item.email?.toLowerCase() === normalizedEmail)
+      || prescriptions.some(item => item.patientEmail?.toLowerCase() === normalizedEmail)
     if (!hasPatientRecord) return { ok: false, message: 'Patient record was not found.' }
     const patientAppointments = appointments.filter(item => item.email?.toLowerCase() === normalizedEmail)
     const patientOrders = orders.filter(item => item.email?.toLowerCase() === normalizedEmail)
+    const patientPrescriptions = prescriptions.filter(item => item.patientEmail?.toLowerCase() === normalizedEmail)
+    if (patientPrescriptions.length && !persistPrescriptions(prescriptions.filter(item => item.patientEmail?.toLowerCase() !== normalizedEmail))) {
+      return { ok: false, message: 'Could not remove linked prescriptions from browser storage.' }
+    }
     const removedResources = new Set([
       ...patientAppointments.map(item => `Appointment ${item.id}`),
       ...patientOrders.map(item => `Order ${item.id}`),
@@ -365,8 +429,8 @@ function App() {
       actorEmail: patientAccountExists && event.actorEmail?.toLowerCase() === normalizedEmail ? 'Deleted account' : event.actorEmail,
       customerEmail: event.customerEmail?.toLowerCase() === normalizedEmail || removedResources.has(event.resource) ? '' : event.customerEmail,
     })))
-    addAuditEvent({ action: 'Patient permanently removed', resource: 'Patient records', details: `Removed patient account, ${patientAppointments.length} appointments and ${patientOrders.length} orders.` })
-    return { ok: true, message: `Patient and related records removed (${patientAppointments.length} appointments, ${patientOrders.length} orders).` }
+    addAuditEvent({ action: 'Patient permanently removed', resource: 'Patient records', details: `Removed patient account, ${patientAppointments.length} appointments, ${patientOrders.length} orders and ${patientPrescriptions.length} prescriptions.` })
+    return { ok: true, message: `Patient and related records removed (${patientAppointments.length} appointments, ${patientOrders.length} orders, ${patientPrescriptions.length} prescriptions).` }
   }
   const createStaff = ({ name, email, role }) => {
     const normalizedEmail = email.trim().toLowerCase()
@@ -579,7 +643,7 @@ function App() {
   const signIn = (newUser) => {
     const email = newUser.email.trim().toLowerCase()
     const existing = users.find(account => account.email?.toLowerCase() === email)
-    const account = { ...existing, ...newUser, email, name: newUser.name?.trim() || existing?.name || '', createdAt: existing?.createdAt || new Date().toISOString() }
+    const account = { ...existing, ...newUser, email, name: newUser.name?.trim() || existing?.name || '', patientId: newUser.role === 'Patient' ? existing?.patientId || patientIdentifier(email) : existing?.patientId, createdAt: existing?.createdAt || new Date().toISOString() }
     localStorage.setItem('nourish-user', JSON.stringify(account))
     setUsers(current => existing
       ? current.map(item => item.email?.toLowerCase() === email ? account : item)
@@ -612,8 +676,8 @@ function App() {
     <Route path="/blog/:slug" element={<BlogPostPage />} />
     <Route path="/login" element={<AuthPage type="login" onSignIn={signIn} />} />
     <Route path="/register" element={<AuthPage type="register" onSignIn={signIn} />} />
-    <Route path="/account/*" element={<AccountPage user={user} onSignOut={signOut} onUpdateUser={updateUser} appointments={appointments.filter(item => item.email?.toLowerCase() === user?.email?.toLowerCase())} orders={orders.filter(item => item.email?.toLowerCase() === user?.email?.toLowerCase())} onAppointmentStatusChange={updateAppointmentStatus} />} />
-    <Route path="/admin/*" element={<AdminPage user={user} onSignOut={signOut} inventory={inventory} appointments={appointments} orders={orders} users={users} auditLogs={auditLogs} content={content} onContentChange={updateSiteContent} onAppointmentStatusChange={updateAppointmentStatus} onOrderStatusChange={updateOrderStatus} onPaymentStatusChange={updatePaymentStatus} onInventoryChange={updateInventory} onCreatePatient={createPatient} onUpdatePatient={updatePatient} onRemovePatient={removePatient} onCreateStaff={createStaff} onUpdateStaff={updateStaff} onRemoveStaff={removeStaff} onCreateAppointment={createAdminAppointment} onUpdateAppointment={updateAppointment} onRemoveAppointment={removeAppointment} onCreateOrder={createAdminOrder} onUpdateOrder={updateAdminOrder} onRemoveOrder={removeOrder} onUpdatePayment={updatePaymentMethod} onRemovePayment={removePayment} />} />
+    <Route path="/account/*" element={<AccountPage user={user} onSignOut={signOut} onUpdateUser={updateUser} appointments={appointments.filter(item => item.email?.toLowerCase() === user?.email?.toLowerCase())} orders={orders.filter(item => item.email?.toLowerCase() === user?.email?.toLowerCase())} prescriptions={prescriptions.filter(item => item.patientEmail?.toLowerCase() === user?.email?.toLowerCase())} clinicSettings={content.settings} onAppointmentStatusChange={updateAppointmentStatus} />} />
+    <Route path="/admin/*" element={<AdminPage user={user} onSignOut={signOut} inventory={inventory} appointments={appointments} orders={orders} users={users} auditLogs={auditLogs} prescriptions={prescriptions} content={content} onContentChange={updateSiteContent} onAppointmentStatusChange={updateAppointmentStatus} onOrderStatusChange={updateOrderStatus} onPaymentStatusChange={updatePaymentStatus} onInventoryChange={updateInventory} onCreatePatient={createPatient} onUpdatePatient={updatePatient} onRemovePatient={removePatient} onCreateStaff={createStaff} onUpdateStaff={updateStaff} onRemoveStaff={removeStaff} onCreateAppointment={createAdminAppointment} onUpdateAppointment={updateAppointment} onRemoveAppointment={removeAppointment} onCreateOrder={createAdminOrder} onUpdateOrder={updateAdminOrder} onRemoveOrder={removeOrder} onUpdatePayment={updatePaymentMethod} onRemovePayment={removePayment} onCreatePrescription={createPrescription} onUpdatePrescription={updatePrescription} />} />
     <Route path="*" element={<NotFound />} />
   </Routes>
   {notice && <div role="status" className="toast"><span>✓</span>{notice}<button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}
